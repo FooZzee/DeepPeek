@@ -27,6 +27,8 @@ class AppConfig:
     min_size_filter: str = "any"
     preview_visible: bool = True
     window_geometry: str = "1280x780"
+    check_updates_on_startup: bool = True
+    skipped_update_version: str = ""
 
     def __post_init__(self) -> None:
         if not self.language:
@@ -91,6 +93,12 @@ def load_config(path: Path | None = None) -> AppConfig:
         min_size_filter=_coerce_str(data.get("min_size_filter"), defaults.min_size_filter),
         preview_visible=_coerce_bool(data.get("preview_visible"), defaults.preview_visible),
         window_geometry=_coerce_str(data.get("window_geometry"), defaults.window_geometry),
+        check_updates_on_startup=_coerce_bool(
+            data.get("check_updates_on_startup"), defaults.check_updates_on_startup
+        ),
+        skipped_update_version=_coerce_str(
+            data.get("skipped_update_version"), defaults.skipped_update_version
+        ),
     )
 
 

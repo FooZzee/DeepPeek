@@ -6,11 +6,11 @@
 
 **Быстрая read-only утилита для Windows для поиска скрытых файлов, папок и медиа на локальных и съёмных дисках.**
 
-[![Версия](https://img.shields.io/badge/version-v0.4.0-1f6feb?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.4.0)
+[![Версия](https://img.shields.io/badge/version-v0.5.0-1f6feb?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.5.0)
 [![Платформа](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078d4?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776ab?style=flat-square)](https://www.python.org/)
 [![Лицензия](https://img.shields.io/badge/license-All%20Rights%20Reserved-d97706?style=flat-square)](LICENSE)
-[![Сборка](https://img.shields.io/badge/build-Portable%20.exe-555555?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.4.0)
+[![Сборка](https://img.shields.io/badge/build-Portable%20.exe-555555?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.5.0)
 
 [English](README.md) | **Русский**
 
@@ -41,7 +41,8 @@ DeepPeek сканирует выбранные логические диски �
 | **Предпросмотр изображений** | Сворачиваемая правая панель на базе `Pillow` и `CTkImage` с асинхронной загрузкой миниатюры, точным разрешением (`W × H`) и размером файла (включая показ первого изображения для скрытых папок) |
 | **Работа с результатами** | Сортировка по всем колонкам (числовая сортировка по размеру в байтах), показ в Проводнике (`explorer /select`), открытие файла (`os.startfile`), нативные свойства Windows (`ShellExecuteExW`), копирование пути, экспорт в `.csv` (UTF-8 BOM) / `.txt` и снятие атрибута «Скрытый» с подтверждением |
 | **Двуязычность (RU / EN)** | Мгновенное переключение языка кнопкой `RU \| EN` в правом верхнем углу без перезапуска: обновляются все элементы интерфейса, таблица, предпросмотр, контекстное меню, статус-бар и экспорт CSV/TXT; автоопределение языка Windows через `GetUserDefaultUILanguage` |
-| **Настройки и аналитика** | Сохранение языка, геометрии окна, режима, исключений и фильтров в `%LOCALAPPDATA%\DeepPeek\config.json` с откатом к настройкам по умолчанию; в статус-баре отображаются счётчики проверенных, найденных объектов и общий размер |
+| **Проверка обновлений** | Неблокирующая проверка GitHub Releases (`src/updater.py`, stdlib `urllib.request`) с модальным окном заметок релиза, кнопками `Скачать обновление` / `Пропустить версию` / `Позже` и отключаемой автопроверкой при старте |
+| **Настройки и аналитика** | Сохранение языка, настроек обновлений, геометрии окна, режима, исключений и фильтров в `%LOCALAPPDATA%\DeepPeek\config.json` с откатом к настройкам по умолчанию; в статус-баре отображаются счётчики проверенных, найденных объектов и общий размер |
 
 <p align="center">
   <img src="docs/screenshots/filters-view.png" alt="DeepPeek v0.3.0 — фильтры расширений, минимального размера и исключений" width="100%" />
@@ -92,7 +93,7 @@ pyinstaller --noconfirm --clean --onefile --windowed --uac-admin `
 
 ## Архитектура и гарантии безопасности
 
-- **100% оффлайн:** отсутствует телеметрия, фоновые сетевые запросы и автообновления.
+- **Без телеметрии и минимум сети:** DeepPeek не собирает телеметрию и аналитику. Единственный опциональный сетевой запрос — проверка обновлений через `api.github.com/repos/FooZzee/DeepPeek/releases/latest` (тихо пропускается без сети и отключается чекбоксом `Автопроверка обновлений`).
 - **Read-only сканирование:** модуль `src/scanner.py` не выполняет операций записи. Итеративный обход на стеке исключает переполнение рекурсии, а `follow_symlinks=False` предотвращает зацикливание на симлинках и junction-точках NTFS.
 - **Явный контроль изменений:** единственная операция записи (`unhide_item()` в `src/win_actions.py`) вызывается только через пункт контекстного меню «Сделать видимым» после подтверждения пользователем. Удаление или перемещение файлов отсутствует полностью.
 - **Совместимость с PyInstaller:** `src/resources.py` разрешает пути к ресурсам через `sys._MEIPASS`, а `src/main.py` регистрирует `AppUserModelID` для корректной иконки на панели задач Windows.
@@ -117,6 +118,7 @@ DeepPeek/
 │   ├── resources.py           # Разрешение путей ресурсов (_MEIPASS)
 │   ├── scanner.py             # Итеративный read-only сканер, исключения и фильтры
 │   ├── ui.py                  # Интерфейс на CustomTkinter и панель предпросмотра
+│   ├── updater.py             # Проверка обновлений через GitHub API (stdlib)
 │   └── win_actions.py         # Проводник, Свойства (ShellExecuteExW), снятие атрибута Hidden
 ├── tests/                     # Автотесты pytest
 ├── CHANGELOG.md

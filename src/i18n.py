@@ -159,6 +159,21 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "export.csv_size": "Размер",
         "export.csv_modified": "Дата изменения",
         "export.txt_header": "DeepPeek — Отчёт о скрытых объектах (всего: {count}, размер: {total})",
+        # Updates
+        "btn.check_updates": "Проверить обновления",
+        "check.auto_updates": "Автопроверка обновлений",
+        "update.dialog_title": "Доступно обновление",
+        "update.header": "Доступна новая версия DeepPeek",
+        "update.version_arrow": "Текущая: v{current}  →  Новая: {latest}",
+        "update.no_notes": "Описание изменений отсутствует.",
+        "update.btn_download": "Скачать обновление",
+        "update.btn_skip": "Пропустить версию",
+        "update.btn_later": "Позже",
+        "update.checking_status": "Проверка обновлений...",
+        "update.up_to_date_title": "Обновления",
+        "update.up_to_date_msg": "У вас установлена последняя версия (v{version}).",
+        "update.error_title": "Ошибка проверки обновлений",
+        "update.error_msg": "Не удалось проверить обновления. Проверьте подключение к интернету.\n\n{error}",
     },
     "en": {
         # Scan modes
@@ -279,6 +294,21 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "export.csv_size": "Size",
         "export.csv_modified": "Date Modified",
         "export.txt_header": "DeepPeek — Hidden Items Report (total: {count}, size: {total})",
+        # Updates
+        "btn.check_updates": "Check Updates",
+        "check.auto_updates": "Auto-check updates",
+        "update.dialog_title": "Update Available",
+        "update.header": "A new version of DeepPeek is available",
+        "update.version_arrow": "Current: v{current}  →  Latest: {latest}",
+        "update.no_notes": "No release notes provided.",
+        "update.btn_download": "Download Update",
+        "update.btn_skip": "Skip This Version",
+        "update.btn_later": "Later",
+        "update.checking_status": "Checking for updates...",
+        "update.up_to_date_title": "Updates",
+        "update.up_to_date_msg": "You are running the latest version (v{version}).",
+        "update.error_title": "Update Check Failed",
+        "update.error_msg": "Could not check for updates. Please verify your internet connection.\n\n{error}",
     },
 }
 

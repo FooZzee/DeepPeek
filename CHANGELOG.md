@@ -5,6 +5,14 @@ All notable changes to DeepPeek are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-11-30
+
+### Added
+- Non-blocking GitHub Releases update checker (`src/updater.py`) using Python stdlib (`urllib.request`, `json`, `re`, `dataclasses`) querying `api.github.com/repos/FooZzee/DeepPeek/releases/latest`.
+- Semantic version comparison (`parse_version`, `is_newer_version`) and structured `UpdateInfo` / `UpdateCheckResult` handling with silent startup failure when offline or timed out.
+- Bilingual `UpdateDialog` (`CTkToplevel`) displaying current vs. latest version, scrollable release notes, and `Download Update` / `Skip This Version` / `Later` actions.
+- `Auto-check updates` toggle and `Check Updates` manual trigger in the bottom bar, persisted via `check_updates_on_startup` and `skipped_update_version` in `%LOCALAPPDATA%\DeepPeek\config.json`.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added

@@ -8,7 +8,8 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Any
+from typing import Any, Callable
+import webbrowser
 
 import customtkinter as ctk
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -29,6 +30,7 @@ from src.scanner import (
     parse_min_size_bytes,
     scan_drives,
 )
+from src.updater import UpdateCheckResult, UpdateInfo, check_for_updates
 from src.win_actions import (
     open_file,
     open_in_explorer,
@@ -78,6 +80,110 @@ def _resolve_size_key_or_custom(raw_size: str) -> tuple[str | None, str]:
         if stripped == preset_key or stripped in (t(i18n_key, "ru"), t(i18n_key, "en")):
             return preset_key, stripped
     return None, stripped
+
+
+class UpdateDialog(ctk.CTkToplevel):
+    """Modal dark-themed update notification dialog."""
+
+    def __init__(
+        self,
+        parent: DeepPeekApp,
+        current_version: str,
+        update: UpdateInfo,
+        lang: str,
+        icon_path: Path,
+        on_skip: Callable[[str], None],
+    ) -> None:
+        super().__init__(parent)
+        self._update = update
+        self._on_skip = on_skip
+        self._icon_path = icon_path
+
+        self.title(t("update.dialog_title", lang))
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+
+        width, height = 520, 380
+        parent.update_idletasks()
+        px = parent.winfo_x() + max(0, (parent.winfo_width() - width) // 2)
+        py = parent.winfo_y() + max(0, (parent.winfo_height() - height) // 2)
+        self.geometry(f"{width}x{height}+{px}+{py}")
+
+        self._apply_icon()
+        self.after(200, self._apply_icon)
+        self.after(450, self._apply_icon)
+
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(2, weight=1)
+
+        ctk.CTkLabel(
+            self,
+            text=t("update.header", lang),
+            font=ctk.CTkFont(size=16, weight="bold"),
+            anchor="w",
+        ).grid(row=0, column=0, padx=18, pady=(16, 4), sticky="ew")
+
+        ctk.CTkLabel(
+            self,
+            text=t("update.version_arrow", lang, current=current_version, latest=update.version),
+            text_color="#8ecae6",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            anchor="w",
+        ).grid(row=1, column=0, padx=18, pady=(0, 10), sticky="ew")
+
+        notes_box = ctk.CTkTextbox(self, wrap="word", font=ctk.CTkFont(size=12))
+        notes_box.grid(row=2, column=0, padx=18, pady=(0, 14), sticky="nsew")
+        notes_box.insert("1.0", update.body or t("update.no_notes", lang))
+        notes_box.configure(state="disabled")
+
+        btn_row = ctk.CTkFrame(self, fg_color="transparent")
+        btn_row.grid(row=3, column=0, padx=18, pady=(0, 16), sticky="ew")
+        btn_row.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkButton(
+            btn_row,
+            text=t("update.btn_download", lang),
+            width=165,
+            command=self._download,
+        ).pack(side="left", padx=(0, 8))
+
+        ctk.CTkButton(
+            btn_row,
+            text=t("update.btn_skip", lang),
+            width=145,
+            fg_color="#2f3e46",
+            hover_color="#354f52",
+            command=self._skip,
+        ).pack(side="left", padx=(0, 8))
+
+        ctk.CTkButton(
+            btn_row,
+            text=t("update.btn_later", lang),
+            width=95,
+            fg_color="#3a3a3a",
+            hover_color="#4a4a4a",
+            command=self.destroy,
+        ).pack(side="right")
+
+        self.focus_force()
+
+    def _apply_icon(self) -> None:
+        if not self._icon_path.exists():
+            return
+        try:
+            self.iconbitmap(str(self._icon_path))
+            self.wm_iconbitmap(str(self._icon_path))
+        except tk.TclError:
+            pass
+
+    def _download(self) -> None:
+        webbrowser.open(self._update.html_url)
+        self.destroy()
+
+    def _skip(self) -> None:
+        self._on_skip(self._update.version)
+        self.destroy()
 
 
 class DeepPeekApp(ctk.CTk):
@@ -154,11 +260,19 @@ class DeepPeekApp(ctk.CTk):
         self._msg_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._is_scanning = False
 
+        # Update checker state
+        self._auto_updates_var = ctk.BooleanVar(value=self._config.check_updates_on_startup)
+        self._skipped_update_version = self._config.skipped_update_version
+        self._update_queue: queue.Queue[tuple[bool, UpdateCheckResult]] = queue.Queue()
+        self._update_checking = False
+
         self._build_ui()
         self._refresh_drives()
         self._sync_preview_visibility()
         self._apply_language()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        if self._auto_updates_var.get():
+            self.after(1200, lambda: self._trigger_update_check(manual=False))
 
     def _tr(self, key: str, **kwargs: object) -> str:
         return t(key, self._lang, **kwargs)
@@ -561,7 +675,7 @@ class DeepPeekApp(ctk.CTk):
         )  # index 6
 
         # --- Status Bar ---
-        status_frame = ctk.CTkFrame(self, height=32, corner_radius=8)
+        status_frame = ctk.CTkFrame(self, height=34, corner_radius=8)
         status_frame.grid(row=3, column=0, padx=14, pady=(0, 12), sticky="ew")
         status_frame.grid_columnconfigure(0, weight=1)
 
@@ -573,13 +687,35 @@ class DeepPeekApp(ctk.CTk):
         )
         self._status_label.grid(row=0, column=0, padx=10, pady=4, sticky="ew")
 
+        self._auto_updates_cb = ctk.CTkCheckBox(
+            status_frame,
+            text="",
+            variable=self._auto_updates_var,
+            font=ctk.CTkFont(size=11),
+            checkbox_width=16,
+            checkbox_height=16,
+        )
+        self._auto_updates_cb.grid(row=0, column=1, padx=(6, 8), pady=4, sticky="e")
+
+        self._check_updates_btn = ctk.CTkButton(
+            status_frame,
+            text="",
+            width=145,
+            height=24,
+            fg_color="#2f3e46",
+            hover_color="#354f52",
+            font=ctk.CTkFont(size=11),
+            command=lambda: self._trigger_update_check(manual=True),
+        )
+        self._check_updates_btn.grid(row=0, column=2, padx=(0, 12), pady=4, sticky="e")
+
         self._counts_label = ctk.CTkLabel(
             status_frame,
             text="",
             anchor="e",
             font=ctk.CTkFont(size=12, weight="bold"),
         )
-        self._counts_label.grid(row=0, column=1, padx=10, pady=4, sticky="e")
+        self._counts_label.grid(row=0, column=3, padx=10, pady=4, sticky="e")
 
     def _configure_treeview_style(self) -> None:
         style = ttk.Style(self)
@@ -704,7 +840,9 @@ class DeepPeekApp(ctk.CTk):
         self._context_menu.entryconfigure(4, label=self._tr("ctx.copy_path"))
         self._context_menu.entryconfigure(6, label=self._tr("ctx.unhide"))
 
-        # Status bar & counts
+        # Status bar, update controls & counts
+        self._auto_updates_cb.configure(text=self._tr("check.auto_updates"))
+        self._check_updates_btn.configure(text=self._tr("btn.check_updates"))
         self._render_status()
         self._update_counts_label()
 
@@ -1353,7 +1491,70 @@ class DeepPeekApp(ctk.CTk):
             min_size_filter=preset_key if preset_key else raw_size,
             preview_visible=self._preview_visible,
             window_geometry=self.geometry(),
+            check_updates_on_startup=self._auto_updates_var.get(),
+            skipped_update_version=self._skipped_update_version,
         )
+
+    # --- Update Checker ---
+    def _trigger_update_check(self, manual: bool = False) -> None:
+        if self._update_checking:
+            return
+        self._update_checking = True
+        if manual:
+            self._check_updates_btn.configure(state="disabled")
+            self._set_status("update.checking_status")
+
+        current_ver = self._version
+
+        def worker() -> None:
+            result = check_for_updates(current_ver)
+            self._update_queue.put((manual, result))
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(80, self._poll_update_queue)
+
+    def _poll_update_queue(self) -> None:
+        try:
+            manual, result = self._update_queue.get_nowait()
+        except queue.Empty:
+            if self._update_checking:
+                self.after(80, self._poll_update_queue)
+            return
+
+        self._update_checking = False
+        self._check_updates_btn.configure(state="normal")
+        if manual:
+            self._set_status("status.ready")
+
+        if result.update is not None:
+            if manual or result.update.version != self._skipped_update_version:
+                UpdateDialog(
+                    parent=self,
+                    current_version=self._version,
+                    update=result.update,
+                    lang=self._lang,
+                    icon_path=self._icon_path,
+                    on_skip=self._on_skip_update_version,
+                )
+            return
+
+        if not manual:
+            return
+
+        if result.error is not None:
+            messagebox.showerror(
+                self._tr("update.error_title"),
+                self._tr("update.error_msg", error=result.error),
+            )
+        else:
+            messagebox.showinfo(
+                self._tr("update.up_to_date_title"),
+                self._tr("update.up_to_date_msg", version=self._version),
+            )
+
+    def _on_skip_update_version(self, version: str) -> None:
+        self._skipped_update_version = version
+        save_config(self._build_current_config())
 
     def _on_close(self) -> None:
         self._stop_event.set()

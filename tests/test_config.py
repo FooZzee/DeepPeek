@@ -13,6 +13,8 @@ def test_load_config_defaults_when_missing(tmp_path: Path, monkeypatch) -> None:
     assert cfg.language == "en"
     assert cfg.mode == "all"
     assert cfg.exclude_thumbs_db is True
+    assert cfg.check_updates_on_startup is True
+    assert cfg.skipped_update_version == ""
 
 
 def test_save_and_load_config_roundtrip(tmp_path: Path) -> None:
@@ -30,6 +32,8 @@ def test_save_and_load_config_roundtrip(tmp_path: Path) -> None:
         min_size_filter="10mb",
         preview_visible=False,
         window_geometry="1300x800+10+20",
+        check_updates_on_startup=False,
+        skipped_update_version="v0.6.0",
     )
     save_config(expected, cfg_path)
     loaded = load_config(cfg_path)
