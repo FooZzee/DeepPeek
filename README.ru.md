@@ -54,7 +54,7 @@ DeepPeek сканирует выбранные логические диски �
 
 ### Вариант А: Портативный `.exe` (рекомендуется)
 
-1. Скачайте `DeepPeek.exe` со страницы [релиза v0.3.0]([https://github.com/FooZzee/DeepPeek/releases/tag/v0.3.0](https://github.com/FooZzee/DeepPeek/releases)).
+1. Скачайте `DeepPeek.exe` со страницы [релиза](https://github.com/FooZzee/DeepPeek/releases/tag/v0.3.0](https://github.com/FooZzee/DeepPeek/releases).
 2. Запустите файл и подтвердите запрос UAC.
 
 > **Зачем `DeepPeek.exe` запрашивает права администратора (`requireAdministrator`)?**
