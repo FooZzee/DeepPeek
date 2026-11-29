@@ -1,0 +1,29 @@
+# Staging & local workspace directories
+_publish_github/
+_skills_dont_uninstall/
+.agent/
+.agents/
+GEMINI.md
+
+# Python environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# PyInstaller build artifacts
+build/
+dist/
+*.spec
+*.exe
+
+# IDE & OS metadata
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
