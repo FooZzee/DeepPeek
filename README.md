@@ -54,7 +54,7 @@ The interface features full bilingual localization (**English** and **Russian**)
 
 ### Option A: Portable Executable (Recommended)
 
-1. Download `DeepPeek.exe` from the [v0.3.0 Release](https://github.com/FooZzee/DeepPeek/releases/tag/v0.3.0).
+1. Download `DeepPeek.exe` from the [Release](https://github.com/FooZzee/DeepPeek/releases).
 2. Run `DeepPeek.exe` and accept the Windows UAC prompt.
 
 > **Why does `DeepPeek.exe` request Administrator privileges (`requireAdministrator`)?**
