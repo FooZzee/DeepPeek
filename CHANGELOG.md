@@ -5,6 +5,14 @@ All notable changes to DeepPeek are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-11-29
+
+### Added
+- Bilingual localization engine (`src/i18n.py`) supporting Russian (`ru`) and English (`en`) with 100% key and placeholder parity.
+- Automatic Windows UI locale detection on first launch via `GetUserDefaultUILanguage` (Russian/CIS -> `ru`, otherwise `en`) with `locale.getlocale()` fallback.
+- Top-right `RU | EN` language switcher (`CTkSegmentedButton`) updating all labels, buttons, placeholders, scan mode dropdown, size presets, table headings/rows, preview metadata, context menu, dialogs, and status bar live without restarting.
+- Persistent `language` preference in `%LOCALAPPDATA%\DeepPeek\config.json` and localized CSV/TXT exports and drive type labels.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

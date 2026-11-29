@@ -6,11 +6,11 @@
 
 **Fast, read-only Windows desktop utility for inspecting hidden files, folders, and media across NTFS drives.**
 
-[![Version](https://img.shields.io/badge/version-v0.3.0-1f6feb?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.3.0)
+[![Version](https://img.shields.io/badge/version-v0.4.0-1f6feb?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.4.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078d4?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776ab?style=flat-square)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-d97706?style=flat-square)](LICENSE)
-[![Build](https://img.shields.io/badge/build-Portable%20.exe-555555?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.3.0)
+[![Build](https://img.shields.io/badge/build-Portable%20.exe-555555?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.4.0)
 
 **English** | [Русский](README.ru.md)
 
@@ -26,7 +26,7 @@
 
 DeepPeek scans selected logical drives or target directories on Windows using `os.scandir` and native `FILE_ATTRIBUTE_HIDDEN` attribute checks. Results stream into a sortable, filterable table in real time while a non-blocking worker thread keeps the UI responsive and supports instant cancellation.
 
-The interface is localized in Russian (`Русский`) and ships both as a standalone UAC-elevated portable `.exe` and clean Python source.
+The interface features full bilingual localization (**English** and **Russian**) with automatic Windows UI locale detection on first launch and instant live switching (`RU | EN`) without restarting. It ships both as a standalone UAC-elevated portable `.exe` and clean Python source.
 
 ---
 
@@ -40,7 +40,8 @@ The interface is localized in Russian (`Русский`) and ships both as a sta
 | **Early-Pruned Exclusions** | Skips `FILE_ATTRIBUTE_SYSTEM` items, system root folders (`$Recycle.Bin`, `System Volume Information`, `Recovery`, etc.), `%SystemRoot%` / `Windows`, `Program Files*` / `ProgramData` / `AppData`, `Thumbs.db` (enabled by default), and custom folder names (`node_modules`, `.git`, etc.) before `os.scandir` descent |
 | **Live Image Preview** | Collapsible right-hand panel powered by `Pillow` and `CTkImage` displaying thumbnails, pixel dimensions (`W × H`), and file sizes in an async worker thread (including first-image preview for hidden folders) |
 | **Result Actions** | Column sorting (numeric byte-exact sorting for sizes), reveal in Explorer (`explorer /select`), open with default app (`os.startfile`), native Windows Properties dialog (`ShellExecuteExW`), copy path, export to `.csv` (UTF-8 BOM) / `.txt`, and confirmation-gated `Unhide` (`SetFileAttributesW`) |
-| **Persistence & Analytics** | Saves window geometry, active mode, exclusions, and filters to `%LOCALAPPDATA%\DeepPeek\config.json` with safe fallback; reports live scanned count, match count, and combined file size |
+| **Bilingual UI (RU / EN)** | Instant live language switching via the top-right `RU \| EN` toggle; updates labels, scan modes, table headers/rows, preview metadata, context menu, status bar, and CSV/TXT exports without restart; auto-detects Windows locale via `GetUserDefaultUILanguage` |
+| **Persistence & Analytics** | Saves language, window geometry, active mode, exclusions, and filters to `%LOCALAPPDATA%\DeepPeek\config.json` with safe fallback; reports live scanned count, match count, and combined file size |
 
 <p align="center">
   <img src="docs/screenshots/filters-view.png" alt="DeepPeek v0.3.0 extension, size, and folder exclusion filters" width="100%" />
@@ -110,7 +111,8 @@ DeepPeek/
 │   ├── __init__.py
 │   ├── config.py              # %LOCALAPPDATA%\DeepPeek\config.json persistence
 │   ├── drives.py              # Windows GetLogicalDrives / GetVolumeInformationW
-│   ├── exporter.py            # CSV (UTF-8 BOM) and TXT report exporters
+│   ├── exporter.py            # Localized CSV (UTF-8 BOM) and TXT report exporters
+│   ├── i18n.py                # Bilingual RU/EN translation engine & locale detection
 │   ├── main.py                # Entry point & AppUserModelID setup
 │   ├── resources.py           # PyInstaller _MEIPASS-safe resource resolver
 │   ├── scanner.py             # Iterative read-only scanner, exclusions & filters

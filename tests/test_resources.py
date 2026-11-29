@@ -21,4 +21,4 @@ def test_resource_path_meipass(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_get_version() -> None:
-    assert get_version() == "0.3.0"
+    assert get_version() == "0.4.0"

@@ -1,4 +1,4 @@
-"""CustomTkinter dark-mode Russian GUI for DeepPeek."""
+"""CustomTkinter dark-mode bilingual (RU / EN) GUI for DeepPeek."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from src.config import AppConfig, load_config, save_config
 from src.drives import DriveInfo, list_active_drives
 from src.exporter import export_to_csv, export_to_txt, format_size, format_timestamp
+from src.i18n import normalize_language, t
 from src.resources import get_version, resource_path
 from src.scanner import (
     ExclusionConfig,
@@ -35,31 +36,48 @@ from src.win_actions import (
     unhide_item,
 )
 
-_MODE_LABELS: dict[str, ScanMode] = {
-    "Скрытые файлы и папки": ScanMode.ALL,
-    "Только скрытые файлы": ScanMode.FILES,
-    "Только скрытые папки": ScanMode.FOLDERS,
-    "Скрытые изображения": ScanMode.IMAGES,
-    "Скрытые папки с изображениями": ScanMode.IMAGE_FOLDERS,
-    "Скрытые видео": ScanMode.VIDEOS,
-    "Скрытые архивы": ScanMode.ARCHIVES,
-}
-
-_SIZE_PRESETS: list[str] = [
-    "Любой",
-    "> 1 МБ",
-    "> 10 МБ",
-    "> 100 МБ",
-    "> 1 ГБ",
-]
-
-_COLUMNS: tuple[tuple[str, str, int, str], ...] = (
-    ("name", "Имя", 195, "w"),
-    ("kind", "Тип", 75, "center"),
-    ("path", "Полный путь", 340, "w"),
-    ("size", "Размер", 95, "e"),
-    ("modified", "Дата изменения", 145, "center"),
+_MODE_SPECS: tuple[tuple[ScanMode, str], ...] = (
+    (ScanMode.ALL, "mode.all"),
+    (ScanMode.FILES, "mode.files"),
+    (ScanMode.FOLDERS, "mode.folders"),
+    (ScanMode.IMAGES, "mode.images"),
+    (ScanMode.IMAGE_FOLDERS, "mode.image_folders"),
+    (ScanMode.VIDEOS, "mode.videos"),
+    (ScanMode.ARCHIVES, "mode.archives"),
 )
+
+_SIZE_PRESET_SPECS: tuple[tuple[str, str], ...] = (
+    ("any", "size_preset.any"),
+    ("1mb", "size_preset.1mb"),
+    ("10mb", "size_preset.10mb"),
+    ("100mb", "size_preset.100mb"),
+    ("1gb", "size_preset.1gb"),
+)
+
+_COLUMN_SPECS: tuple[tuple[str, str, int, str], ...] = (
+    ("name", "col.name", 195, "w"),
+    ("kind", "col.kind", 75, "center"),
+    ("path", "col.path", 340, "w"),
+    ("size", "col.size", 95, "e"),
+    ("modified", "col.modified", 145, "center"),
+)
+
+
+def _resolve_initial_mode(raw_mode: str) -> ScanMode:
+    """Resolve config mode string (canonical ScanMode.value or legacy localized label)."""
+    for mode, key in _MODE_SPECS:
+        if raw_mode == mode.value or raw_mode in (t(key, "ru"), t(key, "en")):
+            return mode
+    return ScanMode.ALL
+
+
+def _resolve_size_key_or_custom(raw_size: str) -> tuple[str | None, str]:
+    """Return (preset_key, raw_value) for canonical/localized size presets or custom MB."""
+    stripped = raw_size.strip()
+    for preset_key, i18n_key in _SIZE_PRESET_SPECS:
+        if stripped == preset_key or stripped in (t(i18n_key, "ru"), t(i18n_key, "en")):
+            return preset_key, stripped
+    return None, stripped
 
 
 class DeepPeekApp(ctk.CTk):
@@ -72,10 +90,11 @@ class DeepPeekApp(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self._config = load_config()
+        self._lang = normalize_language(self._config.language)
         self._version = get_version()
         self.title(f"DeepPeek v{self._version}")
         self._apply_initial_geometry(self._config.window_geometry)
-        self.minsize(980, 640)
+        self.minsize(1000, 640)
 
         self._icon_path = resource_path("assets/ico/DeepPeek.ico")
         self._apply_icon()
@@ -83,6 +102,7 @@ class DeepPeekApp(ctk.CTk):
         self.after(250, self._apply_icon)
         self.after(600, self._apply_icon)
 
+        self._current_mode: ScanMode = _resolve_initial_mode(self._config.mode)
         self._all_items: list[FoundItem] = []
         self._row_items: dict[str, FoundItem] = {}
         self._sort_col: str = "name"
@@ -91,13 +111,14 @@ class DeepPeekApp(ctk.CTk):
         self._scanned_count = 0
         self._matches_count = 0
         self._total_bytes = 0
+        self._status_state: tuple[str, dict[str, Any]] = ("status.ready", {})
 
         self._custom_folder: str | None = None
+        self._drives_info: list[DriveInfo] = []
         self._drive_vars: dict[str, ctk.BooleanVar] = {}
         self._drive_checkboxes: list[ctk.CTkCheckBox] = []
         self._select_all_var = ctk.BooleanVar(value=True)
         self._dotfiles_var = ctk.BooleanVar(value=self._config.include_dotfiles)
-        self._filter_var = ctk.StringVar(value="")
 
         # Exclusion & filter variables
         self._excl_system_var = ctk.BooleanVar(value=self._config.exclude_system)
@@ -111,9 +132,13 @@ class DeepPeekApp(ctk.CTk):
             )
         )
         self._excl_thumbs_var = ctk.BooleanVar(value=self._config.exclude_thumbs_db)
-        self._custom_excl_var = ctk.StringVar(value=self._config.custom_excluded_folders)
-        self._custom_ext_var = ctk.StringVar(value=self._config.custom_extensions)
-        self._min_size_var = ctk.StringVar(value=self._config.min_size_filter or "Любой")
+        preset_key, raw_size = _resolve_size_key_or_custom(self._config.min_size_filter)
+        initial_size_display = (
+            t(dict(_SIZE_PRESET_SPECS)[preset_key], self._lang)
+            if preset_key
+            else (raw_size or t("size_preset.any", self._lang))
+        )
+        self._min_size_var = ctk.StringVar(value=initial_size_display)
 
         # Preview state
         self._preview_visible = self._config.preview_visible
@@ -121,6 +146,7 @@ class DeepPeekApp(ctk.CTk):
         self._preview_queue: queue.Queue[tuple[int, str, Any]] = queue.Queue()
         self._preview_polling = False
         self._current_ctk_image: ctk.CTkImage | None = None
+        self._preview_state: tuple[str, dict[str, Any]] = ("empty_prompt", {})
 
         # Scan state
         self._scan_thread: threading.Thread | None = None
@@ -131,7 +157,11 @@ class DeepPeekApp(ctk.CTk):
         self._build_ui()
         self._refresh_drives()
         self._sync_preview_visibility()
+        self._apply_language()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _tr(self, key: str, **kwargs: object) -> str:
+        return t(key, self._lang, **kwargs)
 
     def _apply_initial_geometry(self, geometry: str) -> None:
         try:
@@ -158,53 +188,49 @@ class DeepPeekApp(ctk.CTk):
         controls_frame.grid(row=0, column=0, padx=14, pady=(12, 8), sticky="ew")
         controls_frame.grid_columnconfigure(0, weight=1)
 
-        # Row 0: Mode selector + dotfiles + action buttons
+        # Row 0: Mode selector + dotfiles + action buttons + RU|EN switcher
         top_row = ctk.CTkFrame(controls_frame, fg_color="transparent")
         top_row.grid(row=0, column=0, padx=12, pady=(10, 6), sticky="ew")
         top_row.grid_columnconfigure(2, weight=1)
 
-        ctk.CTkLabel(
+        self._mode_label = ctk.CTkLabel(
             top_row,
-            text="Режим:",
+            text="",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).grid(row=0, column=0, padx=(0, 8), sticky="w")
+        )
+        self._mode_label.grid(row=0, column=0, padx=(0, 8), sticky="w")
 
         self._mode_selector = ctk.CTkOptionMenu(
             top_row,
-            values=list(_MODE_LABELS.keys()),
-            width=260,
+            values=[self._tr(k) for _, k in _MODE_SPECS],
+            width=255,
+            command=self._on_mode_changed,
         )
-        initial_mode = (
-            self._config.mode
-            if self._config.mode in _MODE_LABELS
-            else "Скрытые файлы и папки"
-        )
-        self._mode_selector.set(initial_mode)
         self._mode_selector.grid(row=0, column=1, padx=(0, 14), sticky="w")
 
         self._dotfiles_cb = ctk.CTkCheckBox(
             top_row,
-            text="Учитывать имена с точкой (.*)",
+            text="",
             variable=self._dotfiles_var,
             font=ctk.CTkFont(size=12),
         )
-        self._dotfiles_cb.grid(row=0, column=2, padx=(0, 14), sticky="w")
+        self._dotfiles_cb.grid(row=0, column=2, padx=(0, 12), sticky="w")
 
         btn_frame = ctk.CTkFrame(top_row, fg_color="transparent")
         btn_frame.grid(row=0, column=3, sticky="e")
 
         self._start_btn = ctk.CTkButton(
             btn_frame,
-            text="Начать поиск",
-            width=125,
+            text="",
+            width=120,
             command=self._start_scan,
         )
         self._start_btn.grid(row=0, column=0, padx=(0, 8))
 
         self._stop_btn = ctk.CTkButton(
             btn_frame,
-            text="Стоп",
-            width=82,
+            text="",
+            width=78,
             fg_color="#9e2a2b",
             hover_color="#781f20",
             state="disabled",
@@ -214,8 +240,8 @@ class DeepPeekApp(ctk.CTk):
 
         self._export_btn = ctk.CTkButton(
             btn_frame,
-            text="Экспорт...",
-            width=100,
+            text="",
+            width=96,
             fg_color="#2f3e46",
             hover_color="#354f52",
             state="disabled",
@@ -225,27 +251,37 @@ class DeepPeekApp(ctk.CTk):
 
         self._preview_toggle_btn = ctk.CTkButton(
             btn_frame,
-            text="Предпросмотр",
-            width=115,
+            text="",
+            width=112,
             fg_color="#2f3e46",
             hover_color="#354f52",
             command=self._toggle_preview_panel,
         )
-        self._preview_toggle_btn.grid(row=0, column=3)
+        self._preview_toggle_btn.grid(row=0, column=3, padx=(0, 10))
+
+        self._lang_switch = ctk.CTkSegmentedButton(
+            btn_frame,
+            values=["RU", "EN"],
+            width=76,
+            command=self._on_language_selected,
+        )
+        self._lang_switch.set(self._lang.upper())
+        self._lang_switch.grid(row=0, column=4)
 
         # Row 1: Drive selector + Custom folder picker
         drives_header = ctk.CTkFrame(controls_frame, fg_color="transparent")
         drives_header.grid(row=1, column=0, padx=12, pady=(4, 4), sticky="ew")
 
-        ctk.CTkLabel(
+        self._source_label = ctk.CTkLabel(
             drives_header,
-            text="Источник:",
+            text="",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(side="left", padx=(0, 10))
+        )
+        self._source_label.pack(side="left", padx=(0, 10))
 
         self._select_all_cb = ctk.CTkCheckBox(
             drives_header,
-            text="Выбрать все диски",
+            text="",
             variable=self._select_all_var,
             command=self._toggle_all_drives,
             font=ctk.CTkFont(size=12),
@@ -254,8 +290,8 @@ class DeepPeekApp(ctk.CTk):
 
         self._refresh_drives_btn = ctk.CTkButton(
             drives_header,
-            text="Обновить диски",
-            width=120,
+            text="",
+            width=125,
             height=26,
             fg_color="#2f3e46",
             hover_color="#354f52",
@@ -266,7 +302,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._pick_folder_btn = ctk.CTkButton(
             drives_header,
-            text="Выбрать папку...",
+            text="",
             width=125,
             height=26,
             fg_color="#2f3e46",
@@ -278,8 +314,8 @@ class DeepPeekApp(ctk.CTk):
 
         self._clear_folder_btn = ctk.CTkButton(
             drives_header,
-            text="Сбросить папку",
-            width=115,
+            text="",
+            width=118,
             height=26,
             fg_color="#5c3a21",
             hover_color="#7a4c2a",
@@ -301,15 +337,16 @@ class DeepPeekApp(ctk.CTk):
         excl_frame = ctk.CTkFrame(controls_frame, fg_color="transparent")
         excl_frame.grid(row=3, column=0, padx=12, pady=(2, 4), sticky="ew")
 
-        ctk.CTkLabel(
+        self._excl_title_label = ctk.CTkLabel(
             excl_frame,
-            text="Исключения:",
+            text="",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(side="left", padx=(0, 10))
+        )
+        self._excl_title_label.pack(side="left", padx=(0, 10))
 
         self._excl_all_cb = ctk.CTkCheckBox(
             excl_frame,
-            text="Исключить всё (Системные + Windows + Программы)",
+            text="",
             variable=self._excl_all_var,
             command=self._toggle_all_exclusions,
             font=ctk.CTkFont(size=12, weight="bold"),
@@ -318,7 +355,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._excl_system_cb = ctk.CTkCheckBox(
             excl_frame,
-            text="Системные файлы",
+            text="",
             variable=self._excl_system_var,
             command=self._sync_exclusion_master,
             font=ctk.CTkFont(size=12),
@@ -327,7 +364,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._excl_windows_cb = ctk.CTkCheckBox(
             excl_frame,
-            text="Файлы Windows",
+            text="",
             variable=self._excl_windows_var,
             command=self._sync_exclusion_master,
             font=ctk.CTkFont(size=12),
@@ -336,7 +373,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._excl_programs_cb = ctk.CTkCheckBox(
             excl_frame,
-            text="Файлы программ",
+            text="",
             variable=self._excl_programs_var,
             command=self._sync_exclusion_master,
             font=ctk.CTkFont(size=12),
@@ -345,7 +382,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._excl_thumbs_cb = ctk.CTkCheckBox(
             excl_frame,
-            text="Исключить Thumbs.db",
+            text="",
             variable=self._excl_thumbs_var,
             font=ctk.CTkFont(size=12),
         )
@@ -357,41 +394,46 @@ class DeepPeekApp(ctk.CTk):
         adv_frame.grid_columnconfigure(1, weight=2)
         adv_frame.grid_columnconfigure(3, weight=1)
 
-        ctk.CTkLabel(
+        self._custom_excl_label = ctk.CTkLabel(
             adv_frame,
-            text="Свои исключения (папки):",
+            text="",
             font=ctk.CTkFont(size=12, weight="bold"),
-        ).grid(row=0, column=0, padx=(0, 8), sticky="w")
+        )
+        self._custom_excl_label.grid(row=0, column=0, padx=(0, 8), sticky="w")
 
         self._custom_excl_entry = ctk.CTkEntry(
             adv_frame,
-            placeholder_text="SteamLibrary, node_modules, .git",
-            textvariable=self._custom_excl_var,
+            placeholder_text=self._tr("placeholder.custom_excl"),
         )
+        if self._config.custom_excluded_folders:
+            self._custom_excl_entry.insert(0, self._config.custom_excluded_folders)
         self._custom_excl_entry.grid(row=0, column=1, padx=(0, 14), sticky="ew")
 
-        ctk.CTkLabel(
+        self._custom_ext_label = ctk.CTkLabel(
             adv_frame,
-            text="Расширения:",
+            text="",
             font=ctk.CTkFont(size=12, weight="bold"),
-        ).grid(row=0, column=2, padx=(0, 8), sticky="w")
+        )
+        self._custom_ext_label.grid(row=0, column=2, padx=(0, 8), sticky="w")
 
         self._custom_ext_entry = ctk.CTkEntry(
             adv_frame,
-            placeholder_text=".pdf, .docx, .exe",
-            textvariable=self._custom_ext_var,
+            placeholder_text=self._tr("placeholder.extensions"),
         )
+        if self._config.custom_extensions:
+            self._custom_ext_entry.insert(0, self._config.custom_extensions)
         self._custom_ext_entry.grid(row=0, column=3, padx=(0, 14), sticky="ew")
 
-        ctk.CTkLabel(
+        self._min_size_label = ctk.CTkLabel(
             adv_frame,
-            text="Мин. размер (МБ):",
+            text="",
             font=ctk.CTkFont(size=12, weight="bold"),
-        ).grid(row=0, column=4, padx=(0, 8), sticky="w")
+        )
+        self._min_size_label.grid(row=0, column=4, padx=(0, 8), sticky="w")
 
         self._min_size_combo = ctk.CTkComboBox(
             adv_frame,
-            values=_SIZE_PRESETS,
+            values=[self._tr(k) for _, k in _SIZE_PRESET_SPECS],
             variable=self._min_size_var,
             width=125,
         )
@@ -404,8 +446,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._filter_entry = ctk.CTkEntry(
             filter_frame,
-            placeholder_text="Фильтр по имени или пути...",
-            textvariable=self._filter_var,
+            placeholder_text=self._tr("placeholder.filter"),
         )
         self._filter_entry.grid(row=0, column=0, sticky="ew")
         self._filter_entry.bind("<KeyRelease>", lambda _e: self._rebuild_table())
@@ -423,7 +464,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._configure_treeview_style()
 
-        col_ids = [col[0] for col in _COLUMNS]
+        col_ids = [col[0] for col in _COLUMN_SPECS]
         self._tree = ttk.Treeview(
             table_frame,
             columns=col_ids,
@@ -431,10 +472,10 @@ class DeepPeekApp(ctk.CTk):
             selectmode="browse",
             style="DeepPeek.Treeview",
         )
-        for col_id, title, width, anchor in _COLUMNS:
+        for col_id, title_key, width, anchor in _COLUMN_SPECS:
             self._tree.heading(
                 col_id,
-                text=title,
+                text=self._tr(title_key),
                 command=lambda c=col_id: self._sort_by_column(c),
             )
             self._tree.column(col_id, width=width, minwidth=60, anchor=anchor)
@@ -457,15 +498,16 @@ class DeepPeekApp(ctk.CTk):
         self._preview_frame.grid_columnconfigure(0, weight=1)
         self._preview_frame.grid_rowconfigure(1, weight=1)
 
-        ctk.CTkLabel(
+        self._preview_title_label = ctk.CTkLabel(
             self._preview_frame,
-            text="Предпросмотр",
+            text="",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).grid(row=0, column=0, padx=12, pady=(10, 6), sticky="w")
+        )
+        self._preview_title_label.grid(row=0, column=0, padx=12, pady=(10, 6), sticky="w")
 
         self._preview_image_label = ctk.CTkLabel(
             self._preview_frame,
-            text="Выберите изображение\nили папку с изображениями",
+            text="",
             text_color="#9a9a9a",
             fg_color="#161616",
             corner_radius=8,
@@ -485,7 +527,7 @@ class DeepPeekApp(ctk.CTk):
         )
         self._preview_meta_label.grid(row=2, column=0, padx=12, pady=(0, 12), sticky="ew")
 
-        # Extended Context Menu
+        # Extended Context Menu (indices tracked for live relabeling)
         self._context_menu = tk.Menu(
             self,
             tearoff=0,
@@ -496,27 +538,27 @@ class DeepPeekApp(ctk.CTk):
             relief="flat",
         )
         self._context_menu.add_command(
-            label="Открыть в Проводнике",
+            label=self._tr("ctx.open_explorer"),
             command=self._open_selected_in_explorer,
-        )
+        )  # index 0
         self._context_menu.add_command(
-            label="Открыть файл",
+            label=self._tr("ctx.open_file"),
             command=self._open_selected_file,
-        )
+        )  # index 1
         self._context_menu.add_command(
-            label="Свойства",
+            label=self._tr("ctx.properties"),
             command=self._show_selected_properties,
-        )
-        self._context_menu.add_separator()
+        )  # index 2
+        self._context_menu.add_separator()  # index 3
         self._context_menu.add_command(
-            label="Копировать путь",
+            label=self._tr("ctx.copy_path"),
             command=self._copy_selected_path,
-        )
-        self._context_menu.add_separator()
+        )  # index 4
+        self._context_menu.add_separator()  # index 5
         self._context_menu.add_command(
-            label="Сделать видимым",
+            label=self._tr("ctx.unhide"),
             command=self._unhide_selected_item,
-        )
+        )  # index 6
 
         # --- Status Bar ---
         status_frame = ctk.CTkFrame(self, height=32, corner_radius=8)
@@ -525,7 +567,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._status_label = ctk.CTkLabel(
             status_frame,
-            text="Готово к сканированию",
+            text="",
             anchor="w",
             font=ctk.CTkFont(size=12),
         )
@@ -533,7 +575,7 @@ class DeepPeekApp(ctk.CTk):
 
         self._counts_label = ctk.CTkLabel(
             status_frame,
-            text="Проверено: 0  |  Найдено: 0  |  Всего: 0 Б",
+            text="",
             anchor="e",
             font=ctk.CTkFont(size=12, weight="bold"),
         )
@@ -569,6 +611,111 @@ class DeepPeekApp(ctk.CTk):
             background=[("active", "#383838")],
         )
 
+    # --- Localization ---
+    def _on_language_selected(self, value: str) -> None:
+        self.set_language(value.lower())
+
+    def set_language(self, lang: str) -> None:
+        """Switch active UI language ('ru' or 'en') live without restarting."""
+        target = normalize_language(lang)
+        if target == self._lang:
+            return
+        preset_key, raw_size = _resolve_size_key_or_custom(self._min_size_var.get())
+        self._lang = target
+        self._lang_switch.set(target.upper())
+        self._apply_language(preserved_size=(preset_key, raw_size))
+
+    def _on_mode_changed(self, selected_label: str) -> None:
+        for mode, key in _MODE_SPECS:
+            if selected_label == self._tr(key):
+                self._current_mode = mode
+                return
+
+    def _apply_language(
+        self,
+        preserved_size: tuple[str | None, str] | None = None,
+    ) -> None:
+        # Mode dropdown
+        mode_values = [self._tr(key) for _, key in _MODE_SPECS]
+        self._mode_selector.configure(values=mode_values)
+        current_mode_key = dict(_MODE_SPECS)[self._current_mode]
+        self._mode_selector.set(self._tr(current_mode_key))
+
+        # Top row controls
+        self._mode_label.configure(text=self._tr("label.mode"))
+        self._dotfiles_cb.configure(text=self._tr("check.dotfiles"))
+        self._start_btn.configure(text=self._tr("btn.start"))
+        self._stop_btn.configure(text=self._tr("btn.stop"))
+        self._export_btn.configure(text=self._tr("btn.export"))
+        self._preview_toggle_btn.configure(text=self._tr("btn.preview"))
+
+        # Source & drives
+        self._source_label.configure(text=self._tr("label.source"))
+        self._select_all_cb.configure(text=self._tr("check.all_drives"))
+        self._refresh_drives_btn.configure(text=self._tr("btn.refresh_drives"))
+        self._pick_folder_btn.configure(text=self._tr("btn.pick_folder"))
+        self._clear_folder_btn.configure(text=self._tr("btn.clear_folder"))
+        if self._custom_folder is not None:
+            self._update_custom_folder_label()
+        for drive, cb in zip(self._drives_info, self._drive_checkboxes):
+            cb.configure(text=drive.localized_display_name(self._lang))
+
+        # Exclusions
+        self._excl_title_label.configure(text=self._tr("label.exclusions"))
+        self._excl_all_cb.configure(text=self._tr("check.excl_all"))
+        self._excl_system_cb.configure(text=self._tr("check.excl_system"))
+        self._excl_windows_cb.configure(text=self._tr("check.excl_windows"))
+        self._excl_programs_cb.configure(text=self._tr("check.excl_programs"))
+        self._excl_thumbs_cb.configure(text=self._tr("check.excl_thumbs"))
+
+        # Advanced filters & min size
+        self._custom_excl_label.configure(text=self._tr("label.custom_excl"))
+        self._custom_excl_entry.configure(placeholder_text=self._tr("placeholder.custom_excl"))
+        self._custom_ext_label.configure(text=self._tr("label.extensions"))
+        self._custom_ext_entry.configure(placeholder_text=self._tr("placeholder.extensions"))
+        self._min_size_label.configure(text=self._tr("label.min_size"))
+
+        if preserved_size is None:
+            preserved_size = _resolve_size_key_or_custom(self._min_size_var.get())
+        preset_key, raw_size = preserved_size
+        self._min_size_combo.configure(
+            values=[self._tr(k) for _, k in _SIZE_PRESET_SPECS]
+        )
+        if preset_key:
+            self._min_size_var.set(self._tr(dict(_SIZE_PRESET_SPECS)[preset_key]))
+        else:
+            self._min_size_var.set(raw_size)
+
+        # Filter entry
+        self._filter_entry.configure(placeholder_text=self._tr("placeholder.filter"))
+
+        # Table headers & rows
+        self._update_heading_indicators()
+        self._rebuild_table(preserve_selection=True)
+
+        # Preview panel
+        self._preview_title_label.configure(text=self._tr("preview.title"))
+        self._refresh_preview_language()
+
+        # Context menu
+        self._context_menu.entryconfigure(0, label=self._tr("ctx.open_explorer"))
+        self._context_menu.entryconfigure(1, label=self._tr("ctx.open_file"))
+        self._context_menu.entryconfigure(2, label=self._tr("ctx.properties"))
+        self._context_menu.entryconfigure(4, label=self._tr("ctx.copy_path"))
+        self._context_menu.entryconfigure(6, label=self._tr("ctx.unhide"))
+
+        # Status bar & counts
+        self._render_status()
+        self._update_counts_label()
+
+    def _set_status(self, key: str, **kwargs: object) -> None:
+        self._status_state = (key, dict(kwargs))
+        self._render_status()
+
+    def _render_status(self) -> None:
+        key, kwargs = self._status_state
+        self._status_label.configure(text=self._tr(key, **kwargs))
+
     def _toggle_preview_panel(self) -> None:
         self._preview_visible = not self._preview_visible
         self._sync_preview_visibility()
@@ -583,19 +730,26 @@ class DeepPeekApp(ctk.CTk):
             self._preview_frame.grid_forget()
             self._preview_toggle_btn.configure(fg_color="#2f3e46", hover_color="#354f52")
 
+    def _update_custom_folder_label(self) -> None:
+        if self._custom_folder is None:
+            return
+        display = (
+            self._custom_folder
+            if len(self._custom_folder) <= 48
+            else f"...{self._custom_folder[-45:]}"
+        )
+        self._custom_folder_label.configure(
+            text=self._tr("label.selected_folder", path=display)
+        )
+
     def _choose_custom_folder(self) -> None:
         if self._is_scanning:
             return
-        folder = filedialog.askdirectory(title="Выберите папку для сканирования")
+        folder = filedialog.askdirectory(title=self._tr("dlg.pick_folder_title"))
         if not folder:
             return
         self._custom_folder = os.path.normpath(folder)
-        display = (
-            self._custom_folder
-            if len(self._custom_folder) <= 50
-            else f"...{self._custom_folder[-47:]}"
-        )
-        self._custom_folder_label.configure(text=f"Папка: {display}")
+        self._update_custom_folder_label()
         self._clear_folder_btn.pack(side="left", padx=(0, 8))
         self._custom_folder_label.pack(side="left")
         self._set_drive_controls_state("disabled")
@@ -635,7 +789,7 @@ class DeepPeekApp(ctk.CTk):
             exclude_windows=self._excl_windows_var.get(),
             exclude_programs=self._excl_programs_var.get(),
             exclude_thumbs_db=self._excl_thumbs_var.get(),
-            custom_excluded_folders=parse_csv_tokens(self._custom_excl_var.get()),
+            custom_excluded_folders=parse_csv_tokens(self._custom_excl_entry.get()),
         )
 
     def _refresh_drives(self) -> None:
@@ -645,13 +799,13 @@ class DeepPeekApp(ctk.CTk):
         self._drive_checkboxes.clear()
         self._drive_vars.clear()
 
-        drives: list[DriveInfo] = list_active_drives()
-        for idx, drive in enumerate(drives):
+        self._drives_info = list_active_drives()
+        for idx, drive in enumerate(self._drives_info):
             default_checked = previous_state.get(drive.letter, self._select_all_var.get())
             var = ctk.BooleanVar(value=default_checked)
             cb = ctk.CTkCheckBox(
                 self._drives_container,
-                text=drive.display_name,
+                text=drive.localized_display_name(self._lang),
                 variable=var,
                 command=self._sync_select_all_checkbox,
                 font=ctk.CTkFont(size=12),
@@ -679,11 +833,12 @@ class DeepPeekApp(ctk.CTk):
         return [letter for letter, var in self._drive_vars.items() if var.get()]
 
     def _update_counts_label(self) -> None:
-        text = (
-            f"Проверено: {self._scanned_count:,}  |  "
-            f"Найдено: {self._matches_count:,}  |  "
-            f"Всего: {format_size(self._total_bytes)}"
-        ).replace(",", " ")
+        text = self._tr(
+            "counts.summary",
+            scanned=f"{self._scanned_count:,}".replace(",", " "),
+            matches=f"{self._matches_count:,}".replace(",", " "),
+            total=format_size(self._total_bytes, lang=self._lang),
+        )
         self._counts_label.configure(text=text)
 
     def _start_scan(self) -> None:
@@ -695,13 +850,16 @@ class DeepPeekApp(ctk.CTk):
         else:
             roots = self._selected_drives()
             if not roots:
-                messagebox.showwarning("Диски не выбраны", "Выберите хотя бы один диск или папку для поиска.")
+                messagebox.showwarning(
+                    self._tr("dlg.no_drives_title"),
+                    self._tr("dlg.no_drives_msg"),
+                )
                 return
 
         self._all_items.clear()
         self._row_items.clear()
         self._tree.delete(*self._tree.get_children())
-        self._reset_preview("Выберите изображение\nили папку с изображениями")
+        self._reset_preview("empty_prompt")
 
         self._scanned_count = 0
         self._matches_count = 0
@@ -716,12 +874,12 @@ class DeepPeekApp(ctk.CTk):
         self._set_drive_controls_state("disabled")
         self._export_btn.configure(state="disabled")
         self._stop_btn.configure(state="normal")
-        self._status_label.configure(text="Запуск сканирования...")
+        self._set_status("status.starting")
 
-        mode = _MODE_LABELS[self._mode_selector.get()]
+        mode = self._current_mode
         include_dotfiles = self._dotfiles_var.get()
         exclusions = self._current_exclusions()
-        custom_exts = parse_csv_tokens(self._custom_ext_var.get(), as_extensions=True)
+        custom_exts = parse_csv_tokens(self._custom_ext_entry.get(), as_extensions=True)
         min_size_bytes = parse_min_size_bytes(self._min_size_var.get())
 
         self._scan_thread = threading.Thread(
@@ -764,11 +922,11 @@ class DeepPeekApp(ctk.CTk):
         if self._is_scanning:
             self._stop_event.set()
             self._stop_btn.configure(state="disabled")
-            self._status_label.configure(text="Остановка сканирования...")
+            self._set_status("status.stopping")
 
     def _poll_queue(self) -> None:
         finished = False
-        filter_text = self._filter_var.get().strip().casefold()
+        filter_text = self._filter_entry.get().strip().casefold()
 
         while True:
             try:
@@ -794,7 +952,7 @@ class DeepPeekApp(ctk.CTk):
                         if len(prog.current_path) <= 85
                         else f"...{prog.current_path[-82:]}"
                     )
-                    self._status_label.configure(text=f"Сканирование: {display_path}")
+                    self._set_status("status.scanning", path=display_path)
                 self._update_counts_label()
             elif kind == "done":
                 scanned, matches, cancelled = payload
@@ -812,10 +970,7 @@ class DeepPeekApp(ctk.CTk):
                 self._stop_btn.configure(state="disabled")
                 if self._all_items:
                     self._export_btn.configure(state="normal")
-                status_text = (
-                    "Сканирование остановлено" if cancelled else "Сканирование завершено"
-                )
-                self._status_label.configure(text=status_text)
+                self._set_status("status.stopped" if cancelled else "status.done")
                 self._update_counts_label()
 
         if not finished and self._is_scanning:
@@ -825,16 +980,17 @@ class DeepPeekApp(ctk.CTk):
     def _item_matches_filter(item: FoundItem, filter_text: str) -> bool:
         return filter_text in item.name.casefold() or filter_text in item.path.casefold()
 
-    def _insert_tree_item(self, item: FoundItem) -> None:
+    def _insert_tree_item(self, item: FoundItem) -> str:
         values = (
             item.name,
-            "Папка" if item.is_dir else "Файл",
+            self._tr("kind.folder" if item.is_dir else "kind.file"),
             item.path,
-            format_size(item.size_bytes),
+            format_size(item.size_bytes, lang=self._lang),
             format_timestamp(item.modified_ts),
         )
         iid = self._tree.insert("", "end", values=values)
         self._row_items[iid] = item
+        return iid
 
     def _sort_by_column(self, col_id: str) -> None:
         if self._sort_col == col_id:
@@ -844,11 +1000,12 @@ class DeepPeekApp(ctk.CTk):
             self._sort_reverse = False
 
         self._update_heading_indicators()
-        self._rebuild_table()
+        self._rebuild_table(preserve_selection=True)
 
     def _update_heading_indicators(self) -> None:
         arrow = " ▼" if self._sort_reverse else " ▲"
-        for col_id, title, _w, _a in _COLUMNS:
+        for col_id, title_key, _w, _a in _COLUMN_SPECS:
+            title = self._tr(title_key)
             text = f"{title}{arrow}" if col_id == self._sort_col else title
             self._tree.heading(col_id, text=text)
 
@@ -865,8 +1022,14 @@ class DeepPeekApp(ctk.CTk):
             return item.modified_ts
         return item.name.casefold()
 
-    def _rebuild_table(self) -> None:
-        filter_text = self._filter_var.get().strip().casefold()
+    def _rebuild_table(self, preserve_selection: bool = False) -> None:
+        selected_path: str | None = None
+        if preserve_selection:
+            current = self._get_selected_item()
+            if current is not None:
+                selected_path = current.path
+
+        filter_text = self._filter_entry.get().strip().casefold()
         items = [
             item
             for item in self._all_items
@@ -876,8 +1039,15 @@ class DeepPeekApp(ctk.CTk):
 
         self._tree.delete(*self._tree.get_children())
         self._row_items.clear()
+        reselect_iid: str | None = None
         for item in items:
-            self._insert_tree_item(item)
+            iid = self._insert_tree_item(item)
+            if selected_path is not None and item.path == selected_path:
+                reselect_iid = iid
+
+        if reselect_iid is not None:
+            self._tree.selection_set(reselect_iid)
+            self._tree.focus(reselect_iid)
 
     def _get_selected_iid_and_item(self) -> tuple[str | None, FoundItem | None]:
         selection = self._tree.selection()
@@ -891,31 +1061,68 @@ class DeepPeekApp(ctk.CTk):
         return item
 
     # --- Live Image Preview ---
-    def _reset_preview(self, message: str, meta: str = "") -> None:
+    def _reset_preview(self, state_key: str, **meta_kwargs: object) -> None:
+        self._preview_state = (state_key, dict(meta_kwargs))
         self._preview_image_label._label.configure(image="")
-        self._preview_image_label.configure(image=None, text=message)
+        self._preview_image_label.configure(image=None, text=self._tr(f"preview.{state_key}"))
         self._current_ctk_image = None
-        self._preview_meta_label.configure(text=meta)
+        self._render_preview_meta()
+
+    def _render_preview_meta(self) -> None:
+        state_key, data = self._preview_state
+        if state_key == "empty_prompt":
+            self._preview_meta_label.configure(text="")
+        elif state_key == "non_image":
+            self._preview_meta_label.configure(
+                text=self._tr(
+                    "preview.meta_basic",
+                    name=data["name"],
+                    size=format_size(data["size_bytes"], lang=self._lang),
+                )
+            )
+        elif state_key == "loading":
+            self._preview_meta_label.configure(
+                text=self._tr("preview.meta_loading", name=data["name"])
+            )
+        elif state_key in ("folder_empty", "load_error"):
+            self._preview_meta_label.configure(
+                text=self._tr("preview.meta_loading", name=data["name"])
+            )
+        elif state_key == "ok":
+            prefix = self._tr("preview.from_folder_prefix") if data["from_folder"] else ""
+            self._preview_meta_label.configure(
+                text=self._tr(
+                    "preview.meta_image",
+                    prefix=prefix,
+                    name=data["name"],
+                    width=data["width"],
+                    height=data["height"],
+                    size=format_size(data["size_bytes"], lang=self._lang),
+                )
+            )
+
+    def _refresh_preview_language(self) -> None:
+        state_key, _ = self._preview_state
+        if state_key != "ok":
+            self._preview_image_label.configure(text=self._tr(f"preview.{state_key}"))
+        self._render_preview_meta()
 
     def _on_tree_select(self, _event: tk.Event[Any] | None = None) -> None:
         if not self._preview_visible:
             return
         item = self._get_selected_item()
         if item is None:
-            self._reset_preview("Выберите изображение\nили папку с изображениями")
+            self._reset_preview("empty_prompt")
             return
 
         self._preview_request_id += 1
         req_id = self._preview_request_id
 
         if not item.is_dir and not is_image_filename(item.name):
-            self._reset_preview(
-                "Предпросмотр доступен\nтолько для изображений",
-                meta=f"Имя: {item.name}\nРазмер: {format_size(item.size_bytes)}",
-            )
+            self._reset_preview("non_image", name=item.name, size_bytes=item.size_bytes)
             return
 
-        self._reset_preview("Загрузка предпросмотра...", meta=f"Имя: {item.name}")
+        self._reset_preview("loading", name=item.name)
         exclusions = self._current_exclusions()
         threading.Thread(
             target=self._load_preview_worker,
@@ -939,7 +1146,7 @@ class DeepPeekApp(ctk.CTk):
             target_path = find_first_image_in_folder(item.path, exclusions=exclusions)
 
         if target_path is None:
-            self._preview_queue.put((req_id, "empty", (item.name, "Изображения в папке не найдены")))
+            self._preview_queue.put((req_id, "folder_empty", (item.name,)))
             return
 
         try:
@@ -954,9 +1161,7 @@ class DeepPeekApp(ctk.CTk):
                 (req_id, "ok", (thumb, orig_w, orig_h, file_size, Path(target_path).name, from_folder))
             )
         except (UnidentifiedImageError, OSError, ValueError):
-            self._preview_queue.put(
-                (req_id, "empty", (Path(target_path).name, "Не удалось загрузить миниатюру"))
-            )
+            self._preview_queue.put((req_id, "load_error", (Path(target_path).name,)))
 
     def _poll_preview_queue(self) -> None:
         got_latest = False
@@ -979,17 +1184,20 @@ class DeepPeekApp(ctk.CTk):
                 )
                 self._current_ctk_image = ctk_img
                 self._preview_image_label.configure(image=ctk_img, text="")
-                prefix = "Первое фото в папке:\n" if from_folder else ""
-                self._preview_meta_label.configure(
-                    text=(
-                        f"{prefix}Имя: {filename}\n"
-                        f"Разрешение: {orig_w} × {orig_h}\n"
-                        f"Размер: {format_size(file_size)}"
-                    )
+                self._preview_state = (
+                    "ok",
+                    {
+                        "name": filename,
+                        "width": orig_w,
+                        "height": orig_h,
+                        "size_bytes": file_size,
+                        "from_folder": from_folder,
+                    },
                 )
+                self._render_preview_meta()
             else:
-                filename, msg = payload
-                self._reset_preview(msg, meta=f"Имя: {filename}")
+                (filename,) = payload
+                self._reset_preview(status, name=filename)
 
         if got_latest or not self._preview_queue.empty():
             self._preview_polling = False
@@ -1020,7 +1228,10 @@ class DeepPeekApp(ctk.CTk):
         try:
             open_in_explorer(item.path)
         except OSError as exc:
-            messagebox.showerror("Ошибка", f"Не удалось открыть Проводник:\n{exc}")
+            messagebox.showerror(
+                self._tr("dlg.error_title"),
+                self._tr("dlg.explorer_error_msg", error=exc),
+            )
 
     def _open_selected_file(self) -> None:
         item = self._get_selected_item()
@@ -1029,14 +1240,20 @@ class DeepPeekApp(ctk.CTk):
         try:
             open_file(item.path)
         except OSError as exc:
-            messagebox.showerror("Ошибка открытия", f"Не удалось открыть объект:\n{exc}")
+            messagebox.showerror(
+                self._tr("dlg.open_error_title"),
+                self._tr("dlg.open_error_msg", error=exc),
+            )
 
     def _show_selected_properties(self) -> None:
         item = self._get_selected_item()
         if item is None:
             return
         if not show_file_properties(item.path):
-            messagebox.showerror("Ошибка", "Не удалось открыть окно свойств Windows.")
+            messagebox.showerror(
+                self._tr("dlg.error_title"),
+                self._tr("dlg.props_error_msg"),
+            )
 
     def _copy_selected_path(self) -> None:
         item = self._get_selected_item()
@@ -1044,7 +1261,7 @@ class DeepPeekApp(ctk.CTk):
             return
         self.clipboard_clear()
         self.clipboard_append(item.path)
-        self._status_label.configure(text=f"Путь скопирован: {item.path}")
+        self._set_status("status.copied", path=item.path)
 
     def _unhide_selected_item(self) -> None:
         iid, item = self._get_selected_iid_and_item()
@@ -1052,8 +1269,8 @@ class DeepPeekApp(ctk.CTk):
             return
 
         confirmed = messagebox.askyesno(
-            "Подтверждение",
-            f"Снять атрибут «Скрытый» с выбранного объекта?\n\n{item.path}",
+            self._tr("dlg.confirm_title"),
+            self._tr("dlg.unhide_confirm_msg", path=item.path),
         )
         if not confirmed:
             return
@@ -1062,8 +1279,8 @@ class DeepPeekApp(ctk.CTk):
             unhide_item(item.path)
         except (PermissionError, OSError) as exc:
             messagebox.showerror(
-                "Ошибка доступа",
-                f"Не удалось снять атрибут «Скрытый»:\n{exc}",
+                self._tr("dlg.access_error_title"),
+                self._tr("dlg.unhide_error_msg", error=exc),
             )
             return
 
@@ -1078,29 +1295,32 @@ class DeepPeekApp(ctk.CTk):
             self._total_bytes = max(0, self._total_bytes - item.size_bytes)
         self._matches_count = len(self._all_items)
         self._update_counts_label()
-        self._status_label.configure(text=f"Атрибут «Скрытый» снят: {item.name}")
-        self._reset_preview("Выберите изображение\nили папку с изображениями")
+        self._set_status("status.unhidden", name=item.name)
+        self._reset_preview("empty_prompt")
 
     def _export_results(self) -> None:
         if not self._all_items:
             return
 
-        filter_text = self._filter_var.get().strip().casefold()
+        filter_text = self._filter_entry.get().strip().casefold()
         items_to_export = [
             item
             for item in self._all_items
             if not filter_text or self._item_matches_filter(item, filter_text)
         ]
         if not items_to_export:
-            messagebox.showinfo("Нет данных", "Нет отображаемых результатов для экспорта.")
+            messagebox.showinfo(
+                self._tr("dlg.no_export_title"),
+                self._tr("dlg.no_export_msg"),
+            )
             return
 
         dest = filedialog.asksaveasfilename(
-            title="Экспорт результатов",
+            title=self._tr("dlg.export_title"),
             defaultextension=".csv",
             filetypes=[
-                ("CSV (разделитель ;)", "*.csv"),
-                ("Текстовый файл", "*.txt"),
+                (self._tr("dlg.export_csv_filter"), "*.csv"),
+                (self._tr("dlg.export_txt_filter"), "*.txt"),
             ],
         )
         if not dest:
@@ -1108,24 +1328,29 @@ class DeepPeekApp(ctk.CTk):
 
         try:
             if Path(dest).suffix.lower() == ".txt":
-                export_to_txt(dest, items_to_export)
+                export_to_txt(dest, items_to_export, lang=self._lang)
             else:
-                export_to_csv(dest, items_to_export)
-            self._status_label.configure(text=f"Экспортировано: {dest}")
+                export_to_csv(dest, items_to_export, lang=self._lang)
+            self._set_status("status.exported", path=dest)
         except OSError as exc:
-            messagebox.showerror("Ошибка экспорта", f"Не удалось сохранить файл:\n{exc}")
+            messagebox.showerror(
+                self._tr("dlg.export_error_title"),
+                self._tr("dlg.export_error_msg", error=exc),
+            )
 
     def _build_current_config(self) -> AppConfig:
+        preset_key, raw_size = _resolve_size_key_or_custom(self._min_size_var.get())
         return AppConfig(
-            mode=self._mode_selector.get(),
+            language=self._lang,
+            mode=self._current_mode.value,
             include_dotfiles=self._dotfiles_var.get(),
             exclude_system=self._excl_system_var.get(),
             exclude_windows=self._excl_windows_var.get(),
             exclude_programs=self._excl_programs_var.get(),
             exclude_thumbs_db=self._excl_thumbs_var.get(),
-            custom_excluded_folders=self._custom_excl_var.get(),
-            custom_extensions=self._custom_ext_var.get(),
-            min_size_filter=self._min_size_var.get(),
+            custom_excluded_folders=self._custom_excl_entry.get(),
+            custom_extensions=self._custom_ext_entry.get(),
+            min_size_filter=preset_key if preset_key else raw_size,
             preview_visible=self._preview_visible,
             window_geometry=self.geometry(),
         )

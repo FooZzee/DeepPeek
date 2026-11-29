@@ -343,8 +343,11 @@ def test_custom_extensions_min_size_and_custom_folder_exclusions(tmp_path: Path)
 
 def test_parse_min_size_bytes_helpers() -> None:
     assert parse_min_size_bytes("Любой") == 0
+    assert parse_min_size_bytes("Any") == 0
     assert parse_min_size_bytes("> 1 МБ") == 1024 * 1024
+    assert parse_min_size_bytes("> 1 MB") == 1024 * 1024
     assert parse_min_size_bytes("> 10 МБ") == 10 * 1024 * 1024
     assert parse_min_size_bytes("> 1 ГБ") == 1024 * 1024 * 1024
+    assert parse_min_size_bytes("> 1 GB") == 1024 * 1024 * 1024
     assert parse_min_size_bytes("25") == 25 * 1024 * 1024
     assert parse_min_size_bytes("invalid") == 0

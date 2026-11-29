@@ -155,7 +155,7 @@ def parse_csv_tokens(raw: str, *, as_extensions: bool = False) -> tuple[str, ...
 def parse_min_size_bytes(raw: str) -> int:
     """Parse a preset label or numeric megabyte input into bytes."""
     text = raw.strip().lower()
-    if not text or text in {"любой", "0", "0 мб"}:
+    if not text or text in {"любой", "any", "0", "0 мб", "0 mb"}:
         return 0
     if "гб" in text or "gb" in text:
         match = re.search(r"(\d+(?:[.,]\d+)?)", text)

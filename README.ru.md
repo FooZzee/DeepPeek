@@ -6,11 +6,11 @@
 
 **Быстрая read-only утилита для Windows для поиска скрытых файлов, папок и медиа на локальных и съёмных дисках.**
 
-[![Версия](https://img.shields.io/badge/version-v0.3.0-1f6feb?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.3.0)
+[![Версия](https://img.shields.io/badge/version-v0.4.0-1f6feb?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.4.0)
 [![Платформа](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078d4?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776ab?style=flat-square)](https://www.python.org/)
 [![Лицензия](https://img.shields.io/badge/license-All%20Rights%20Reserved-d97706?style=flat-square)](LICENSE)
-[![Сборка](https://img.shields.io/badge/build-Portable%20.exe-555555?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.3.0)
+[![Сборка](https://img.shields.io/badge/build-Portable%20.exe-555555?style=flat-square)](https://github.com/FooZzee/DeepPeek/releases/tag/v0.4.0)
 
 [English](README.md) | **Русский**
 
@@ -26,7 +26,7 @@
 
 DeepPeek сканирует выбранные логические диски или отдельную папку в Windows через `os.scandir` с проверкой нативного атрибута `FILE_ATTRIBUTE_HIDDEN`. Найденные объекты в реальном времени поступают в сортируемую таблицу, а фоновый поток позволяет мгновенно остановить поиск без зависания интерфейса.
 
-Программа полностью локализована на русский язык и поставляется как в виде портативного `.exe` с запросом прав администратора, так и в исходном коде на Python.
+Программа поддерживает двуязычный интерфейс (**Русский** и **English**) с автоопределением локали Windows при первом запуске и мгновенным переключением (`RU | EN`) без перезапуска, а также поставляется как в виде портативного `.exe` с запросом прав администратора, так и в исходном коде на Python.
 
 ---
 
@@ -40,7 +40,8 @@ DeepPeek сканирует выбранные логические диски �
 | **Раннее отсечение исключений** | Пропуск `FILE_ATTRIBUTE_SYSTEM`, системных корней (`$Recycle.Bin`, `System Volume Information`, `Recovery` и др.), каталогов `%SystemRoot%` / `Windows`, `Program Files*` / `ProgramData` / `AppData`, `Thumbs.db` (включено по умолчанию) и пользовательских папок (`node_modules`, `.git`) до входа в `os.scandir` |
 | **Предпросмотр изображений** | Сворачиваемая правая панель на базе `Pillow` и `CTkImage` с асинхронной загрузкой миниатюры, точным разрешением (`W × H`) и размером файла (включая показ первого изображения для скрытых папок) |
 | **Работа с результатами** | Сортировка по всем колонкам (числовая сортировка по размеру в байтах), показ в Проводнике (`explorer /select`), открытие файла (`os.startfile`), нативные свойства Windows (`ShellExecuteExW`), копирование пути, экспорт в `.csv` (UTF-8 BOM) / `.txt` и снятие атрибута «Скрытый» с подтверждением |
-| **Настройки и аналитика** | Сохранение геометрии окна, режима, исключений и фильтров в `%LOCALAPPDATA%\DeepPeek\config.json` с откатом к настройкам по умолчанию; в статус-баре отображаются счётчики проверенных, найденных объектов и общий размер |
+| **Двуязычность (RU / EN)** | Мгновенное переключение языка кнопкой `RU \| EN` в правом верхнем углу без перезапуска: обновляются все элементы интерфейса, таблица, предпросмотр, контекстное меню, статус-бар и экспорт CSV/TXT; автоопределение языка Windows через `GetUserDefaultUILanguage` |
+| **Настройки и аналитика** | Сохранение языка, геометрии окна, режима, исключений и фильтров в `%LOCALAPPDATA%\DeepPeek\config.json` с откатом к настройкам по умолчанию; в статус-баре отображаются счётчики проверенных, найденных объектов и общий размер |
 
 <p align="center">
   <img src="docs/screenshots/filters-view.png" alt="DeepPeek v0.3.0 — фильтры расширений, минимального размера и исключений" width="100%" />
@@ -110,7 +111,8 @@ DeepPeek/
 │   ├── __init__.py
 │   ├── config.py              # Сохранение настроек в %LOCALAPPDATA%\DeepPeek\config.json
 │   ├── drives.py              # Определение дисков через GetLogicalDrives / GetVolumeInformationW
-│   ├── exporter.py            # Экспорт отчётов в CSV (UTF-8 BOM) и TXT
+│   ├── exporter.py            # Локализованный экспорт отчётов в CSV (UTF-8 BOM) и TXT
+│   ├── i18n.py                # Двуязычная локализация RU/EN и автоопределение языка
 │   ├── main.py                # Точка входа и регистрация AppUserModelID
 │   ├── resources.py           # Разрешение путей ресурсов (_MEIPASS)
 │   ├── scanner.py             # Итеративный read-only сканер, исключения и фильтры

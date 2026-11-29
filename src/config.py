@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 import json
 import os
-from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from src.i18n import SUPPORTED_LANGUAGES, detect_system_language
 
 
 @dataclass(slots=True)
 class AppConfig:
     """User preferences persisted across DeepPeek sessions."""
 
-    mode: str = "Скрытые файлы и папки"
+    language: str = ""
+    mode: str = "all"
     include_dotfiles: bool = False
     exclude_system: bool = False
     exclude_windows: bool = False
@@ -21,9 +24,13 @@ class AppConfig:
     exclude_thumbs_db: bool = True
     custom_excluded_folders: str = ""
     custom_extensions: str = ""
-    min_size_filter: str = "Любой"
+    min_size_filter: str = "any"
     preview_visible: bool = True
     window_geometry: str = "1280x780"
+
+    def __post_init__(self) -> None:
+        if not self.language:
+            self.language = detect_system_language()
 
 
 def get_config_path() -> Path:
@@ -46,6 +53,14 @@ def _coerce_str(value: Any, default: str) -> str:
     return default
 
 
+def _coerce_lang(value: Any, default: str) -> str:
+    if isinstance(value, str):
+        code = value.strip().lower()
+        if code in SUPPORTED_LANGUAGES:
+            return code
+    return default
+
+
 def load_config(path: Path | None = None) -> AppConfig:
     """Load configuration from JSON, falling back to defaults if missing or invalid."""
     cfg_path = path or get_config_path()
@@ -60,6 +75,7 @@ def load_config(path: Path | None = None) -> AppConfig:
         return defaults
 
     return AppConfig(
+        language=_coerce_lang(data.get("language"), defaults.language),
         mode=_coerce_str(data.get("mode"), defaults.mode),
         include_dotfiles=_coerce_bool(data.get("include_dotfiles"), defaults.include_dotfiles),
         exclude_system=_coerce_bool(data.get("exclude_system"), defaults.exclude_system),

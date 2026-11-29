@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 from dataclasses import dataclass
 
+from src.i18n import t
+
 DRIVE_UNKNOWN = 0
 DRIVE_NO_ROOT_DIR = 1
 DRIVE_REMOVABLE = 2
@@ -12,6 +14,14 @@ DRIVE_FIXED = 3
 DRIVE_REMOTE = 4
 DRIVE_CDROM = 5
 DRIVE_RAMDISK = 6
+
+_DRIVE_TYPE_KEYS: dict[int, str] = {
+    DRIVE_REMOVABLE: "drive.removable",
+    DRIVE_FIXED: "drive.fixed",
+    DRIVE_REMOTE: "drive.remote",
+    DRIVE_CDROM: "drive.cdrom",
+    DRIVE_RAMDISK: "drive.ramdisk",
+}
 
 _DRIVE_TYPE_LABELS: dict[int, str] = {
     DRIVE_REMOVABLE: "Съёмный",
@@ -34,9 +44,14 @@ class DriveInfo:
     @property
     def display_name(self) -> str:
         """Return a concise Russian-friendly label for UI checkboxes."""
+        return self.localized_display_name("ru")
+
+    def localized_display_name(self, lang: str = "ru") -> str:
+        """Return a localized label for UI checkboxes."""
         if self.label:
             return f"{self.letter} ({self.label})"
-        return f"{self.letter} ({self.type_name})"
+        type_key = _DRIVE_TYPE_KEYS.get(self.drive_type, "drive.unknown")
+        return f"{self.letter} ({t(type_key, lang)})"
 
 
 def parse_drive_mask(bitmask: int) -> list[str]:
